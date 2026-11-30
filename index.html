@@ -9364,6 +9364,17 @@ async function marcarPagoColonia(inscId, pagado) {
       data.fecha_pago = today();
       var now = new Date();
       data.mes_pago = now.getFullYear() + '_' + String(now.getMonth()+1).padStart(2,'0');
+      // La colonia se imputa al mes en que TERMINA, aunque el pago se haga antes
+      try {
+        var inscM = await api('GET', 'colonia_inscripciones', null, '?id=eq.' + inscId + '&select=colonia_id');
+        if (inscM && inscM.length) {
+          var colM = await api('GET', 'colonias', null, '?id=eq.' + inscM[0].colonia_id + '&select=fecha_inicio,fecha_fin');
+          if (colM && colM.length) {
+            var refM = colM[0].fecha_fin || colM[0].fecha_inicio;
+            if (refM) data.mes_pago = refM.slice(0,4) + '_' + refM.slice(5,7);
+          }
+        }
+      } catch(eRefM) {}
     } else {
       data.fecha_pago = null;
       data.mes_pago = null;
