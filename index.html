@@ -1600,6 +1600,7 @@ input[type="time"] { -webkit-appearance: none; }
     <div class="grid-2" id="edit-turno-monto-excepcional-wrap" style="display:none;">
       <div class="form-group"><label>💰 Cobrar a la familia (Gs.)</label><input type="number" id="edit-turno-monto-familia" placeholder="Ej: 300000"></div>
       <div class="form-group"><label>💸 Pagar a la profesional (Gs.)</label><input type="number" id="edit-turno-monto-profesional" placeholder="Ej: 180000"></div>
+      <div style="grid-column:1/-1;font-size:11px;color:var(--text-secondary);margin-top:-4px;">💡 Devolución compartida: cargá el monto de <b>cada turno</b> (cada profesional). Ej. con convenio CIT: familia 170.000 y profesional 120.000 en cada turno. Vacío = tarifa estándar (400.000 en total, 120.000 por profesional).</div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-danger btn-sm" onclick="eliminarTurno()">🗑 Eliminar</button>
@@ -1638,6 +1639,7 @@ input[type="time"] { -webkit-appearance: none; }
     <div class="grid-2" id="turno-monto-excepcional-wrap" style="display:none;">
       <div class="form-group"><label>💰 Cobrar a la familia (Gs.)</label><input type="number" id="turno-monto-familia" placeholder="Ej: 300000"></div>
       <div class="form-group"><label>💸 Pagar a la profesional (Gs.)</label><input type="number" id="turno-monto-profesional" placeholder="Ej: 180000"></div>
+      <div style="grid-column:1/-1;font-size:11px;color:var(--text-secondary);margin-top:-4px;">💡 Devolución compartida: cargá el monto de <b>cada turno</b> (cada profesional). Ej. con convenio CIT: familia 170.000 y profesional 120.000 en cada turno. Vacío = tarifa estándar (400.000 en total, 120.000 por profesional).</div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('modal-turno')">Cancelar</button>
@@ -2008,7 +2010,7 @@ async function loadDashboard() {
     var pendientesHoy = turnosHoy.filter(function(t) { return t.estado === 'pendiente'; });
 
     // Financiero proyectado
-    var DEFAULT_PAGO_DASH = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:75000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
+    var DEFAULT_PAGO_DASH = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:120000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
     var facturacionMes = 0;
     var honorariosMes = 0;
     confirmadosMes.forEach(function(t) {
@@ -2020,10 +2022,12 @@ async function loadDashboard() {
       var cp = pacMapDash[t.paciente_id];
       var aplicaPrecioPropioDash = !cp || !cp.tipos_precio_personalizado || cp.tipos_precio_personalizado.indexOf(tipo) !== -1;
       if (cp && cp.valor_sesion && aplicaPrecioPropioDash) valorTotal = cp.valor_sesion;
+      if (_esTipoMontoCustom(tipo) && t.monto_familia_custom) valorTotal = t.monto_familia_custom;
       facturacionMes += valorTotal;
       var profTar = profTarifas.find(function(pt) { return pt.profesional_id === t.profesional_id && pt.tipo === tipo; });
       var pago = profTar ? profTar.pago_profesional : (DEFAULT_PAGO_DASH[tipo] || 130000);
       if (cp && cp.pago_profesional_custom && aplicaPrecioPropioDash) pago = cp.pago_profesional_custom;
+      if (_esTipoMontoCustom(tipo) && t.monto_profesional_custom) pago = t.monto_profesional_custom;
       honorariosMes += pago;
     });
     var gananciaMes = facturacionMes - honorariosMes;
@@ -3065,7 +3069,7 @@ async function loadAgendaMes() {
       }
       var profTarLocalMap = {};
       profTarifasLocal.forEach(function(pt) { profTarLocalMap[pt.tipo] = pt.pago_profesional; });
-      var DEFAULT_PAGO_MES = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:75000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
+      var DEFAULT_PAGO_MES = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:120000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
 
       // Build per-tipo data with amounts
       var tipoData = {};
@@ -3081,6 +3085,7 @@ async function loadAgendaMes() {
         if (tipo === 'compartida' || tipo === 'devolucion_compartida') unitGen = Math.round(unitGen / 2);
         var unitProf = (cp && cp.pago_profesional_custom && aplicaPrecioPropioMes) ? cp.pago_profesional_custom : 
                        (profTarLocalMap[tipo] !== undefined ? profTarLocalMap[tipo] : (DEFAULT_PAGO_MES[tipo] || 130000));
+        if (_esTipoMontoCustom(tipo)) { if (t.monto_familia_custom) unitGen = t.monto_familia_custom; if (t.monto_profesional_custom) unitProf = t.monto_profesional_custom; }
         tipoData[tipo].cant++;
         tipoData[tipo].totalGen += unitGen;
         tipoData[tipo].totalProf += unitProf;
@@ -3318,7 +3323,7 @@ async function saveEditTurno() {
       hora: document.getElementById('edit-turno-hora').value,
       tipo: tipoEditGuardar
     };
-    if (tipoEditGuardar === 'devolucion_excepcional') {
+    if (_esTipoMontoCustom(tipoEditGuardar)) {
       dataEdit.monto_familia_custom = parseInt(document.getElementById('edit-turno-monto-familia').value) || null;
       dataEdit.monto_profesional_custom = parseInt(document.getElementById('edit-turno-monto-profesional').value) || null;
     } else {
@@ -3393,7 +3398,7 @@ async function saveTurno() {
     if (pacs[0]) pacNombre = pacs[0].nombre + ' ' + pacs[0].apellido;
   }
   var data = { profesional_id: profId, paciente_id: pacId || null, paciente_nombre: pacNombre || null, fecha: fecha, hora: hora, tipo: tipo };
-  if (tipo === 'devolucion_excepcional') {
+  if (_esTipoMontoCustom(tipo)) {
     data.monto_familia_custom = parseInt(document.getElementById('turno-monto-familia').value) || null;
     data.monto_profesional_custom = parseInt(document.getElementById('turno-monto-profesional').value) || null;
   } else {
@@ -3731,7 +3736,9 @@ async function filtrarPacsPorProf() {
 // TURNO_TIPO_OPTIONS_AGENDA: lista simplificada para agendar nuevos turnos
 // ==================
 // Tarifas por defecto cuando el tipo no está configurado en la tabla 'tarifas' de Supabase
-var TARIFA_FALLBACK = { sesion:220000, evaluacion:220000, preferencial:220000, devolucion:250000, captada:220000, premium:220000, nueva:220000, colegio:220000, compartida:220000, entrevista_plus:220000, libre:0, reunion_padres:220000, devolucion_compartida:250000, refuerzo_escolar:120000, devolucion_excepcional:250000, ados_adir:1000000 };
+var TARIFA_FALLBACK = { sesion:220000, evaluacion:220000, preferencial:220000, devolucion:250000, captada:220000, premium:220000, nueva:220000, colegio:220000, compartida:220000, entrevista_plus:220000, libre:0, reunion_padres:220000, devolucion_compartida:400000, refuerzo_escolar:120000, devolucion_excepcional:250000, ados_adir:1000000 };
+// Tipos donde el monto a la familia y a la profesional se puede cargar a mano en cada turno
+function _esTipoMontoCustom(tipo) { return tipo === 'devolucion_excepcional' || tipo === 'devolucion_compartida'; }
 function tarifaPorTipo(tarifaMap, tipo) {
   var val = (tarifaMap && tarifaMap[tipo]) || TARIFA_FALLBACK[tipo] || 220000;
   // Compartida/Devolución compartida: dos turnos representan UNA sesión real,
@@ -3777,7 +3784,7 @@ function toggleMontoExcepcional(prefix) {
   var tipoSel = document.getElementById(prefix + '-tipo');
   var wrap = document.getElementById(prefix + '-monto-excepcional-wrap');
   if (!tipoSel || !wrap) return;
-  wrap.style.display = tipoSel.value === 'devolucion_excepcional' ? '' : 'none';
+  wrap.style.display = _esTipoMontoCustom(tipoSel.value) ? '' : 'none';
 }
 
 function _aplicarFiltroTipoPorPaciente(pacSelId, tipoSelId) {
@@ -4276,7 +4283,7 @@ function semanaResumenHtml(arr, diaIni, diaFin, verMonto, tarifaMap, pacMap) {
       var v = (typeof tarifaPorTipo === 'function') ? tarifaPorTipo(tarifaMap || {}, tipo) : 0;
       var cp = pacMap && pacMap[t.paciente_id];
       if (cp && cp.valor_sesion && (!cp.tipos_precio_personalizado || cp.tipos_precio_personalizado.indexOf(tipo) !== -1)) v = cp.valor_sesion;
-      if (tipo === 'devolucion_excepcional' && t.monto_familia_custom) v = t.monto_familia_custom;
+      if (_esTipoMontoCustom(tipo) && t.monto_familia_custom) v = t.monto_familia_custom;
       monto += v;
     }
     if (t.estado === 'cancelado_hora') { c.canc++; return; }
@@ -4343,7 +4350,7 @@ async function loadConteoSemanal() {
         var v = tarifaPorTipo(tarifaMap, tipo);
         var cp = pacMap[t.paciente_id];
         if (cp && cp.valor_sesion && (!cp.tipos_precio_personalizado || cp.tipos_precio_personalizado.indexOf(tipo) !== -1)) v = cp.valor_sesion;
-        if (tipo === 'devolucion_excepcional' && t.monto_familia_custom) v = t.monto_familia_custom;
+        if (_esTipoMontoCustom(tipo) && t.monto_familia_custom) v = t.monto_familia_custom;
         P.monto += v; tot.monto += v;
       }
     });
@@ -4662,7 +4669,7 @@ async function calcularGananciaMesSimple(anio, mes) {
   var profTarifaMap = {};
   profTarifas.forEach(function(pt) { if (!profTarifaMap[pt.profesional_id]) profTarifaMap[pt.profesional_id] = {}; profTarifaMap[pt.profesional_id][pt.tipo] = pt.pago_profesional; });
   var pacientesMap = {}; pacientes.forEach(function(p) { pacientesMap[p.id] = p; });
-  var DEFAULT_PAGO = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:75000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
+  var DEFAULT_PAGO = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:120000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
 
   var totalGenerado = 0, totalProfs = 0;
   turnos.forEach(function(t) {
@@ -4681,7 +4688,7 @@ async function calcularGananciaMesSimple(anio, mes) {
         if (cp.pago_profesional_custom) pagoProf = cp.pago_profesional_custom;
       }
     }
-    if (tipo === 'devolucion_excepcional') {
+    if (_esTipoMontoCustom(tipo)) {
       if (t.monto_familia_custom) valorTotal = t.monto_familia_custom;
       if (t.monto_profesional_custom) pagoProf = t.monto_profesional_custom;
     }
@@ -4895,7 +4902,7 @@ async function loadAdmin() {
       }
       // Excepcional: el monto lo carga la directora/recepción turno por turno,
       // no tiene tarifa fija. Si no se cargó ningún monto, cae a la tarifa de devolución normal.
-      if (tipo === 'devolucion_excepcional') {
+      if (_esTipoMontoCustom(tipo)) {
         if (t.monto_familia_custom) valorTotal = t.monto_familia_custom;
         if (t.monto_profesional_custom) pagoProf = t.monto_profesional_custom;
       }
@@ -5335,7 +5342,7 @@ async function loadAdminTarifas() {
       '<th style="padding:8px;text-align:right;font-size:11px;color:var(--text-secondary);border-bottom:1px solid var(--border);">Pago prof. estándar</th>' +
       '</tr></thead><tbody>';
 
-    var DEFAULT_PAGO = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:75000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
+    var DEFAULT_PAGO = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:120000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
 
     tiposBase.forEach(function(tipo) {
       var t = tarifaMapBase[tipo];
@@ -5447,7 +5454,7 @@ async function configProfTarifas(el) {
     var profTarifas = await api('GET', 'profesional_tarifas', null, '?profesional_id=eq.' + profId);
     var profMap = {};
     profTarifas.forEach(function(pt) { profMap[pt.tipo] = pt.pago_profesional; });
-    var DEFAULT_PAGO = { sesion:130000, devolucion:150000, devolucion_compartida:75000, captada:220000, colegio:130000, compartida:65000, reunion_padres:130000, refuerzo_escolar:90000, ados_adir:666667 };
+    var DEFAULT_PAGO = { sesion:130000, devolucion:150000, devolucion_compartida:120000, captada:220000, colegio:130000, compartida:65000, reunion_padres:130000, refuerzo_escolar:90000, ados_adir:666667 };
     var TIPO_LABELS = { sesion:'Sesión normal', devolucion:'Devolución', devolucion_compartida:'Devolución compartida', captada:'Entrevista captada', colegio:'Reunión de colegio', compartida:'Reunión compartida', reunion_padres:'Reunión con padres', refuerzo_escolar:'Refuerzo escolar', ados_adir:'ADOS/ADIR' };
 
     var tipos = Object.keys(DEFAULT_PAGO);
@@ -6305,7 +6312,7 @@ async function loadResumen() {
       if (!profTarMap[pt.profesional_id]) profTarMap[pt.profesional_id] = {};
       profTarMap[pt.profesional_id][pt.tipo] = pt.pago_profesional;
     });
-    var DEFAULT_PAGO = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:75000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
+    var DEFAULT_PAGO = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:120000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
 
     // Count pacientes per prof
     // Only count ACTIVE patients per prof
@@ -6345,6 +6352,7 @@ async function loadResumen() {
       var ptMap = profTarMap[t.profesional_id] || {};
       var pago = ptMap[tipo] !== undefined ? ptMap[tipo] : (DEFAULT_PAGO[tipo] || 130000);
       if (cp && cp.pago_profesional_custom && aplicaPrecioPropioRes) pago = cp.pago_profesional_custom;
+      if (_esTipoMontoCustom(tipo)) { if (t.monto_familia_custom) valorTotal = t.monto_familia_custom; if (t.monto_profesional_custom) pago = t.monto_profesional_custom; }
 
       if (t.estado === 'confirmado') { s.confirmados++; s.ingresos += valorTotal; s.honorarios += pago; }
       else if (t.estado === 'cancelado_hora') { s.cancHora++; s.ingresos += valorTotal; s.honorarios += pago; }
@@ -6617,7 +6625,7 @@ async function loadHonorariosProfStat(profId) {
     profTarifas.forEach(function(pt) { profTarMap[pt.tipo] = pt.pago_profesional; });
     var pacientesStatMap = {};
     pacientesStat.forEach(function(p) { pacientesStatMap[p.id] = p; });
-    var DEFAULT_PAGO = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:75000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
+    var DEFAULT_PAGO = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:120000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
     
     var totalHonorarios = turnos.reduce(function(sum, t) {
       var tipo = t.tipo || 'sesion';
@@ -6628,7 +6636,7 @@ async function loadHonorariosProfStat(profId) {
         var aplicaStat = !cpStat.tipos_precio_personalizado || cpStat.tipos_precio_personalizado.indexOf(tipo) !== -1;
         if (aplicaStat) pagoProfStat = cpStat.pago_profesional_custom;
       }
-      if (tipo === 'devolucion_excepcional' && t.monto_profesional_custom) pagoProfStat = t.monto_profesional_custom;
+      if (_esTipoMontoCustom(tipo) && t.monto_profesional_custom) pagoProfStat = t.monto_profesional_custom;
       return sum + pagoProfStat;
     }, 0);
     
@@ -6678,7 +6686,7 @@ async function loadHonorariosProfTab(profId) {
     profTarifas.forEach(function(pt) { profTarMap[pt.tipo] = pt.pago_profesional; });
     var pacientesHonorMap = {};
     pacientesHonor.forEach(function(p) { pacientesHonorMap[p.id] = p; });
-    var DEFAULT_PAGO = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:75000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
+    var DEFAULT_PAGO = { sesion:130000, preferencial:110000, devolucion:150000, captada:220000, premium:145000, nueva:110000, colegio:130000, compartida:65000, evaluacion:130000, entrevista_plus:150000, reunion_padres:130000, devolucion_compartida:120000, refuerzo_escolar:90000, devolucion_excepcional:150000, ados_adir:666667 };
     var pagosMesMap = {};
     pagosMes.forEach(function(pm) { pagosMesMap[pm.mes] = pm; });
     
@@ -6714,7 +6722,7 @@ async function loadHonorariosProfTab(profId) {
           if (aplicaHonor) pagoProfHonor = cpHonor.pago_profesional_custom;
         }
         // Devolución excepcional: monto cargado a mano en el turno
-        if (tipo === 'devolucion_excepcional' && t.monto_profesional_custom) pagoProfHonor = t.monto_profesional_custom;
+        if (_esTipoMontoCustom(tipo) && t.monto_profesional_custom) pagoProfHonor = t.monto_profesional_custom;
         return sum + pagoProfHonor;
       }, 0);
       var pm = pagosMesMap[m.mesKey];
