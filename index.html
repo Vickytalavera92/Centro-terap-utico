@@ -4627,6 +4627,18 @@ async function verAnalisisAnual(anio) {
   } catch(e) { body.innerHTML = '<div class="empty-state">Error: ' + e.message + '</div>'; }
 }
 
+// Sueldo de un empleado en un mes puntual: usa el salario cargado en pagos_empleados para ese mes
+// (así los cambios de sueldo del año quedan en su mes), y no cuenta meses anteriores a su ingreso
+// (primer mes con registro). Si no hay ningún registro suyo, se usa el salario actual.
+function _sueldoEmpDelMes(emp, mesKey, pagosAll) {
+  var propios = (pagosAll || []).filter(function(p) { return p.empleado_id === emp.id; });
+  if (!propios.length) return { sal: emp.salario_base, otros: 0 };
+  var inicio = propios.reduce(function(m, p) { return p.mes < m ? p.mes : m; }, propios[0].mes);
+  if (mesKey < inicio) return null;
+  var fila = propios.find(function(p) { return p.mes === mesKey; });
+  if (fila && fila.salario_base) return { sal: fila.salario_base, otros: fila.otros_descuentos || 0 };
+  return { sal: emp.salario_base, otros: fila ? (fila.otros_descuentos || 0) : 0 };
+}
 async function calcularGananciaMesSimple(anio, mes) {
   var mesKeyX = anio + '_' + String(mes).padStart(2,'0');
 
@@ -4702,10 +4714,13 @@ async function calcularGananciaMesSimple(anio, mes) {
   gastosData.forEach(function(g) { gastosTotales += (g.monto || 0); });
 
   var sueldosTotales = 0;
+  var pagosEmpAllX = await api('GET', 'pagos_empleados', null, '?select=empleado_id,mes,salario_base,otros_descuentos&limit=2000').catch(function(){return [];});
   empleadosData.forEach(function(emp) {
-    var ipsEmp = emp.tiene_ips ? Math.round(emp.salario_base * 0.09) : 0;
-    var ipsPatronal = emp.tiene_ips ? Math.round(emp.salario_base * 0.165) : 0;
-    sueldosTotales += (emp.salario_base - ipsEmp) + ipsPatronal;
+    var sm = _sueldoEmpDelMes(emp, mesKeyX, pagosEmpAllX);
+    if (!sm) return;
+    var ipsEmp = emp.tiene_ips ? Math.round(sm.sal * 0.09) : 0;
+    var ipsPatronal = emp.tiene_ips ? Math.round(sm.sal * 0.165) : 0;
+    sueldosTotales += (sm.sal - ipsEmp - sm.otros) + ipsPatronal;
   });
 
   var esperadoGuarderia = 0;
@@ -5188,18 +5203,17 @@ async function loadAdmin() {
       var sueldosTotales = 0;
       try {
         var empleadosData = await api('GET', 'empleados', null, '?activo=eq.true');
-        var pagosEmpData = await api('GET', 'pagos_empleados', null, '?mes=eq.' + mesKey);
-        var pagosEmpMap = {};
-        pagosEmpData.forEach(function(p) { pagosEmpMap[p.empleado_id] = p; });
+        var pagosEmpData = await api('GET', 'pagos_empleados', null, '?select=empleado_id,mes,salario_base,otros_descuentos&limit=2000');
         empleadosData.forEach(function(emp) {
-          var pago = pagosEmpMap[emp.id];
-          var ipsEmp = emp.tiene_ips ? Math.round(emp.salario_base * 0.09) : 0;
-          var ipsPatronal = emp.tiene_ips ? Math.round(emp.salario_base * 0.165) : 0;
-          var otros = pago ? (pago.otros_descuentos || 0) : 0;
+          var sm = _sueldoEmpDelMes(emp, mesKey, pagosEmpData);
+          if (!sm) return;
+          var ipsEmp = emp.tiene_ips ? Math.round(sm.sal * 0.09) : 0;
+          var ipsPatronal = emp.tiene_ips ? Math.round(sm.sal * 0.165) : 0;
+          var otros = sm.otros;
           // Costo real para CREA este mes: sueldo bruto - IPS obrero (va al IPS, no es costo extra)
           // - otros descuentos + IPS patronal. El anticipo NO se resta acá: es la misma plata
           // pagada más temprano en el mes, sigue siendo un costo real, no una ganancia.
-          sueldosTotales += (emp.salario_base - ipsEmp - otros) + ipsPatronal;
+          sueldosTotales += (sm.sal - ipsEmp - otros) + ipsPatronal;
         });
       } catch(eSuel) {}
 
@@ -8348,12 +8362,13 @@ async function loadSueldos() {
   try {
     var results = await Promise.all([
       api('GET', 'empleados', null, '?activo=eq.true&order=cargo.asc'),
-      api('GET', 'pagos_empleados', null, '?mes=eq.' + mesKey)
+      api('GET', 'pagos_empleados', null, '?select=*&limit=2000')
     ]);
     var empleados = results[0];
     var pagos = results[1];
     var pagosMap = {};
-    pagos.forEach(function(p) { pagosMap[p.empleado_id] = p; });
+    var pagosTodos = pagos;
+    pagos.forEach(function(p) { if (p.mes === mesKey) pagosMap[p.empleado_id] = p; });
 
     var totalNeto = 0, totalIpsPatronal = 0, totalBruto = 0, totalIpsEmp = 0;
 
@@ -8381,6 +8396,9 @@ async function loadSueldos() {
       '</tr></thead><tbody>';
 
     empleados.forEach(function(emp) {
+      var smE = _sueldoEmpDelMes(emp, mesKey, pagosTodos);
+      if (!smE) return;
+      emp = Object.assign({}, emp, { salario_base: smE.sal });
       var pago = pagosMap[emp.id];
       var ipsEmp = emp.tiene_ips ? Math.round(emp.salario_base * 0.09) : 0;
       var ipsPatronal = emp.tiene_ips ? Math.round(emp.salario_base * 0.165) : 0;
