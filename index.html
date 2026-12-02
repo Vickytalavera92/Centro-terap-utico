@@ -4720,7 +4720,7 @@ async function calcularGananciaMesSimple(anio, mes) {
     if (!sm) return;
     var ipsEmp = emp.tiene_ips ? Math.round(sm.sal * 0.09) : 0;
     var ipsPatronal = emp.tiene_ips ? Math.round(sm.sal * 0.165) : 0;
-    sueldosTotales += (sm.sal - ipsEmp - sm.otros) + ipsPatronal;
+    sueldosTotales += (sm.sal - sm.otros) + ipsPatronal;
   });
 
   var esperadoGuarderia = 0;
@@ -5210,10 +5210,10 @@ async function loadAdmin() {
           var ipsEmp = emp.tiene_ips ? Math.round(sm.sal * 0.09) : 0;
           var ipsPatronal = emp.tiene_ips ? Math.round(sm.sal * 0.165) : 0;
           var otros = sm.otros;
-          // Costo real para CREA este mes: sueldo bruto - IPS obrero (va al IPS, no es costo extra)
+          // Costo real para CREA este mes: sueldo bruto (incluye el IPS obrero 9%, que CREA retiene y paga al IPS)
           // - otros descuentos + IPS patronal. El anticipo NO se resta acá: es la misma plata
           // pagada más temprano en el mes, sigue siendo un costo real, no una ganancia.
-          sueldosTotales += (sm.sal - ipsEmp - otros) + ipsPatronal;
+          sueldosTotales += (sm.sal - otros) + ipsPatronal;
         });
       } catch(eSuel) {}
 
