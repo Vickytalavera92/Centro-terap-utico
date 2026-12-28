@@ -1656,12 +1656,47 @@ var CU = null; // currentUser
 var curProfId = null;
 var curPacId = null;
 
-async function api(method, table, body, params) {
+// Renueva la sesión con el refresh_token (el token de acceso dura ~1 hora)
+var _refreshPromise = null;
+async function refreshSesion() {
+  if (!window._refreshToken) return false;
+  if (_refreshPromise) return _refreshPromise;
+  _refreshPromise = (async function() {
+    try {
+      var rr = await fetch(SUPA_URL + '/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'apikey': SUPA_KEY },
+        body: JSON.stringify({ refresh_token: window._refreshToken })
+      });
+      if (!rr.ok) return false;
+      var d = await rr.json();
+      if (!d.access_token) return false;
+      window._authToken = d.access_token;
+      if (d.refresh_token) window._refreshToken = d.refresh_token;
+      HDR['Authorization'] = 'Bearer ' + d.access_token;
+      return true;
+    } catch (ex) { return false; }
+    finally { setTimeout(function() { _refreshPromise = null; }, 0); }
+  })();
+  return _refreshPromise;
+}
+setInterval(function() { if (window._refreshToken) refreshSesion(); }, 40 * 60 * 1000);
+
+async function api(method, table, body, params, _reintento) {
   var url = SUPA_URL + '/rest/v1/' + table + (params || '');
   var opts = { method: method, headers: HDR };
   if (body) opts.body = JSON.stringify(body);
   var r = await fetch(url, opts);
-  if (!r.ok) { var e = await r.json(); throw new Error(e.message || r.statusText); }
+  if (!r.ok) {
+    var e = {};
+    try { e = await r.json(); } catch (ex) {}
+    var msg = e.message || r.statusText || '';
+    if (!_reintento && (msg.indexOf('JWT') !== -1 || (r.status === 401 && window._refreshToken))) {
+      if (await refreshSesion()) return api(method, table, body, params, true);
+      throw new Error('Tu sesión venció. Cerrá sesión y volvé a ingresar.');
+    }
+    throw new Error(msg);
+  }
   if (method === 'DELETE') return null;
   return r.json();
 }
@@ -1715,6 +1750,7 @@ async function login() {
     if (!users || users.length === 0) throw new Error('Sin perfil');
     CU = users[0];
     window._authToken = authData.access_token;
+    window._refreshToken = authData.refresh_token || null;
     HDR['Authorization'] = 'Bearer ' + authData.access_token;
     try { sessionStorage.setItem('crea_e', btoa(email)); sessionStorage.setItem('crea_p', btoa(pass)); } catch(e) {}
     // Clean and rebuild nav for this user
@@ -3323,7 +3359,9 @@ async function saveEditTurno() {
       hora: document.getElementById('edit-turno-hora').value,
       tipo: tipoEditGuardar
     };
-    if (_esTipoMontoCustom(tipoEditGuardar)) {
+    if (CU && CU.rol === 'profesional') {
+      if (!_esTipoMontoCustom(tipoEditGuardar)) { dataEdit.monto_familia_custom = null; dataEdit.monto_profesional_custom = null; }
+    } else if (_esTipoMontoCustom(tipoEditGuardar)) {
       dataEdit.monto_familia_custom = parseInt(document.getElementById('edit-turno-monto-familia').value) || null;
       dataEdit.monto_profesional_custom = parseInt(document.getElementById('edit-turno-monto-profesional').value) || null;
     } else {
@@ -3398,7 +3436,10 @@ async function saveTurno() {
     if (pacs[0]) pacNombre = pacs[0].nombre + ' ' + pacs[0].apellido;
   }
   var data = { profesional_id: profId, paciente_id: pacId || null, paciente_nombre: pacNombre || null, fecha: fecha, hora: hora, tipo: tipo };
-  if (_esTipoMontoCustom(tipo)) {
+  if (CU && CU.rol === 'profesional') {
+    // La profesional no ve montos: se conservan los que ya tenía el turno (si los tenía)
+    if (!_esTipoMontoCustom(tipo)) { data.monto_familia_custom = null; data.monto_profesional_custom = null; }
+  } else if (_esTipoMontoCustom(tipo)) {
     data.monto_familia_custom = parseInt(document.getElementById('turno-monto-familia').value) || null;
     data.monto_profesional_custom = parseInt(document.getElementById('turno-monto-profesional').value) || null;
   } else {
@@ -3786,7 +3827,9 @@ function toggleMontoExcepcional(prefix) {
   var tipoSel = document.getElementById(prefix + '-tipo');
   var wrap = document.getElementById(prefix + '-monto-excepcional-wrap');
   if (!tipoSel || !wrap) return;
-  wrap.style.display = _esTipoMontoCustom(tipoSel.value) ? '' : 'none';
+  // Las profesionales no ven ni cargan montos: solo directora, administrador y recepción
+  var puedeVerMontos = CU && (CU.rol === 'directora' || CU.rol === 'administrador' || CU.rol === 'recepcionista');
+  wrap.style.display = (puedeVerMontos && _esTipoMontoCustom(tipoSel.value)) ? '' : 'none';
 }
 
 function _aplicarFiltroTipoPorPaciente(pacSelId, tipoSelId) {
